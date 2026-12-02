@@ -21,7 +21,7 @@ El §8.4 pide definir qué maximizar, la restricción dura y en qué falla un si
 - **Valor de largo plazo en el score.** Es especulativo; queda como guardarraíl.
 
 ## Consecuencias
-La Etapa 3 construye solo `p₁`, y eso se declara como contradicción con este objetivo.
+La Etapa 3 estima la **propensión de compra** `p = P(compra en 30 días | historia)`, aprendida de compras sin recomendaciones: es el término de conversión del objetivo. Ni `p₁` ni el uplift `p₁ − p₀` se pueden estimar sin registrar qué se mostró; para eso está el holdout del plan de producción. Esto se declara como contradicción con este objetivo.
 
 La integración (filtro duro + `ml_margin` + orden por `p·m`) está diseñada en el [plan de producción](../plan-produccion.md). No se implementó porque faltan τ, PD, LGD y línea.
 
