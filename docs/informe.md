@@ -3,45 +3,49 @@
 ## Qué hice
 
 - **Etapa 1 (solo diseño).** Diseñé un parser de líneas de ítem sobre EasyOCR, con el idioma fijado en `['id']` ([etapa1-diseno.pdf](etapa1-diseno.pdf)).
+
   - Se evalúa en dos modos: con las palabras de referencia, que equivalen a un OCR perfecto, y con un OCR real. Así se puede atribuir cada error al parser o al OCR.
   - La métrica principal es F1 de ítems, con emparejamiento húngaro por similitud del nombre (τ = 0,5).
   - Split, merge y omisión se cuentan por separado.
 - **Etapa 2.** Proyecto dbt sobre Postgres 16 con capas `raw` → `staging` → `intermediate` → `marts` → `features` → `ml`. Incluye:
+
   - carga mensual simulada, en dos ventanas y con una factura tardía real;
   - un modelo incremental con `merge` y un snapshot de producto;
   - un feature store de tiempo de evento con contratos;
   - un set de entrenamiento point-in-time con su test de fuga, que **falla** con `make demo-leak`.
 - **Etapa 3.** Comparé cuatro enfoques con el mismo protocolo:
+
   - popularidad;
   - GP-TopFreq, que es "lo que ya compró";
   - item-kNN de `implicit`;
   - HistGradientBoosting sobre el set point-in-time.
 
   El protocolo: split temporal, reentrenamiento por corte, K = 10, horizonte de 30 días y bootstrap pareado por cliente.
+- **Cierre del circuito.** `make score` entrena el modelo final con todos los cortes con etiqueta, lo registra versionado en `models/<versión>/` (weights + metadata) y escribe el top-10 de hoy (2011-12-10) para los 5.852 clientes en `serving.recommendations`. Cada modelo de evaluación también queda en el registro.
 - **Reproducibilidad.** Docker Compose + Make + uv, con un lock de solo wheels verificado en mac arm64 y en linux x86_64/aarch64.
 
 ## Qué encontré
 
 **En los datos** (donde la documentación y los datos discrepan, mandan los datos):
 
-| Hallazgo | Qué decidí |
-|---|---|
-| Las dos hojas se solapan del 1 al 9 de diciembre de 2010: 22.523 filas idénticas | La clave de línea las colapsa: quedan 1.044.848 líneas |
-| 12.133 filas son duplicados exactos, pero solo el 14 % son adyacentes. Repetir un producto en una factura es normal | Las conservo |
-| Clases de línea | `sale` 1.015.071 · `cancellation` 19.165 · `non_product` 4.634 · `stock_adjustment` 3.391 · `zero_price` 2.581 · `bad_debt_adjustment` 6 (`marts.audit_line_classes`) |
-| StockCode no es "5 dígitos": hay sufijos en mayúscula (12 %), 173 gemelos en minúscula (canal web, sin cliente) y 63 códigos que no son producto ni siguen el patrón | Cada código cae en una regla; un test falla si aparece un código sin regla |
-| `Customer ID` nulo en el 22,4 % de las ventas (15 % del revenue). Esas facturas son otro canal (web, con facturas de hasta 1.114 líneas) | La popularidad se calcula sin anónimos; la variante con anónimos va aparte |
-| Recompra fuerte: entre el 33 % y el 48 % de los pares (cliente, producto) de cada mes de 2011 ya se habían comprado antes | Define la línea base de recompra |
+| Hallazgo                                                                                                                                                                  | Qué decidí                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Las dos hojas se solapan del 1 al 9 de diciembre de 2010: 22.523 filas idénticas                                                                                         | La clave de línea las colapsa: quedan 1.044.848 líneas                                                                                                                                 |
+| 12.133 filas son duplicados exactos, pero solo el 14 % son adyacentes. Repetir un producto en una factura es normal                                                       | Las conservo                                                                                                                                                                             |
+| Clases de línea                                                                                                                                                          | `sale` 1.015.071 · `cancellation` 19.165 · `non_product` 4.634 · `stock_adjustment` 3.391 · `zero_price` 2.581 · `bad_debt_adjustment` 6 (`marts.audit_line_classes`) |
+| StockCode no es "5 dígitos": hay sufijos en mayúscula (12 %), 173 gemelos en minúscula (canal web, sin cliente) y 63 códigos que no son producto ni siguen el patrón | Cada código cae en una regla; un test falla si aparece un código sin regla                                                                                                             |
+| `Customer ID` nulo en el 22,4 % de las ventas (15 % del revenue). Esas facturas son otro canal (web, con facturas de hasta 1.114 líneas)                               | La popularidad se calcula sin anónimos; la variante con anónimos va aparte                                                                                                             |
+| Recompra fuerte: entre el 33 % y el 48 % de los pares (cliente, producto) de cada mes de 2011 ya se habían comprado antes                                                | Define la línea base de recompra                                                                                                                                                        |
 
 **En los resultados.** Precision@10 de los clientes con historia que compraron en el horizonte, con IC del 95 % ([reports/results.md](../reports/results.md)):
 
-| Enfoque | 2011-09 (n = 1.068) | 2011-10 (n = 1.104) | 2011-11 (n = 1.466) |
-|---|---|---|---|
-| Popularidad | 0,102 [0,093; 0,112] | 0,099 [0,091; 0,106] | 0,115 [0,108; 0,122] |
-| GP-TopFreq (recompra) | 0,266 [0,253; 0,281] | 0,234 [0,221; 0,246] | 0,250 [0,238; 0,261] |
-| Item-kNN (`implicit`) | 0,184 [0,172; 0,197] | 0,150 [0,140; 0,160] | 0,160 [0,150; 0,169] |
+| Enfoque                        | 2011-09 (n = 1.068)            | 2011-10 (n = 1.104)            | 2011-11 (n = 1.466)            |
+| ------------------------------ | ------------------------------ | ------------------------------ | ------------------------------ |
+| Popularidad                    | 0,102 [0,093; 0,112]           | 0,099 [0,091; 0,106]           | 0,115 [0,108; 0,122]           |
+| GP-TopFreq (recompra)          | 0,266 [0,253; 0,281]           | 0,234 [0,221; 0,246]           | 0,250 [0,238; 0,261]           |
+| Item-kNN (`implicit`)        | 0,184 [0,172; 0,197]           | 0,150 [0,140; 0,160]           | 0,160 [0,150; 0,169]           |
 | **HistGradientBoosting** | **0,296 [0,282; 0,311]** | **0,266 [0,252; 0,279]** | **0,293 [0,281; 0,305]** |
-| Δ HGB − GP-TopFreq (pareado) | +0,030 [+0,023; +0,038] | +0,033 [+0,025; +0,041] | +0,043 [+0,037; +0,050] |
+| Δ HGB − GP-TopFreq (pareado) | +0,030 [+0,023; +0,038]        | +0,033 [+0,025; +0,041]        | +0,043 [+0,037; +0,050]        |
 
 - **HGB supera a la mejor línea base en los tres cortes.** La mejora relativa es del 11 % al 17 %, y el intervalo pareado excluye el 0.
 - **Item-kNN no supera a la recompra.** Lo reporto así.
@@ -83,4 +87,4 @@ Recorté siguiendo el orden fijado de antemano. El set point-in-time y todo lo o
 
 ## Horas dedicadas
 
-**Total: \_\_\_ horas** (las completa Fede antes de entregar).
+**Total: \_\_\_ horas**

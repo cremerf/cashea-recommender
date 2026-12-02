@@ -7,7 +7,7 @@ MIN_MEM_BYTES := 7516192768
 MIN_DISK_KB := 5242880
 DELAYED_INVOICE := 529368
 
-.PHONY: check env build up down clean load-w1 load-w2 dbt snapshot test reco demo-leak demo-leak-restore docs all
+.PHONY: check env build up down clean load-w1 load-w2 dbt snapshot test reco score demo-leak demo-leak-restore docs all
 
 ## check: verify prerequisites (installs nothing)
 check:
@@ -54,6 +54,10 @@ test: up
 reco: up
 	$(RUN) python -m cashea_reco.reco.run --val 2011-08-01 --test 2011-09-01 2011-10-01 2011-11-01 --out reports/
 
+## score: train the final model, register it in models/ and write today's top-10 to serving.recommendations
+score: up
+	$(RUN) python -m cashea_reco.reco.score --val 2011-08-01 --models-dir models/
+
 ## demo-leak: rebuild the point-in-time set with a 7-day leak; the leak test MUST fail
 demo-leak: up
 	-$(DBT) build -s ml_customer_at_cutoff+ ml_product_at_cutoff+ --vars '{pit_leak_days: 7}'
@@ -66,8 +70,8 @@ demo-leak-restore: up
 docs: up
 	$(DBT) docs generate
 
-## all: two load windows, each followed by dbt build + snapshot (Make runs a target once per
-## invocation, so the second pass is a recursive call)
+## all: two load windows, each followed by dbt build + snapshot, then the final model and today's
+## recommendations (Make runs a target once per invocation, so the passes are recursive calls)
 all: check build
 	$(MAKE) load-w1
 	$(MAKE) dbt
@@ -75,3 +79,4 @@ all: check build
 	$(MAKE) load-w2
 	$(MAKE) dbt
 	$(MAKE) snapshot
+	$(MAKE) score

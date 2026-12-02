@@ -7,9 +7,29 @@
 | Captura de facturas + OCR | Diaria, en batch | El parser de ítems de la Etapa 1. El chequeo de suma (Σ ítems = subtotal) es el control de calidad sin etiquetas |
 | `dbt build` | Diaria | Incremental con `merge` sobre `line_id` y marca de agua por fecha de carga. Si falla un test, no se publica nada |
 | `dbt snapshot` | Diaria | Historia de la descripción y del precio de referencia de cada producto |
-| Reentrenamiento | Mensual, igual que el protocolo de la Etapa 3 | El modelo nuevo reemplaza al vigente solo si le gana offline con IC del 95 % que excluye el 0 |
-| Scoring | Diario | `ml_score_set` (mismo macro `pit_join` que el entrenamiento) → tabla de recomendaciones por usuario que lee la app |
+| Reentrenamiento | Mensual, igual que el protocolo de la Etapa 3 | El modelo nuevo reemplaza al vigente solo si le gana offline con IC del 95 % que excluye el 0. Cada modelo queda en el registro `models/<versión>/` con su metadata (cortes, features, parámetros, commit, sha256 del dataset y métricas); en producción, en un bucket o en MLflow |
+| Scoring | Diario | `make score`: lee `ml_score_set` (mismo macro `pit_join` que el entrenamiento), aplica el modelo vigente y escribe `serving.recommendations`, la tabla que lee la app. **Ya implementado**; en producción se programaría |
 | Holdout | Permanente, 10 % de los usuarios | No reciben recomendaciones personalizadas. Con el log de impresiones, permite estimar `p₀` y pasar a la v2 del objetivo, `(p₁ − p₀)·m` |
+
+## Cómo opera la función objetivo en el pipeline
+
+Hoy el scoring ordena por `p`, que es lo único que permite construir el Dataset A. En producción el cambio es acotado y afecta al scoring diario:
+
+1. **Filtro duro, antes de puntuar.** Para cada candidato se calcula la inicial requerida: `max(inicial mínima del nivel y del aliado, precio − línea disponible)`. Se descartan los candidatos con cuenta pausada, los de Línea Cotidiana fuera de tienda física, los de Más Cuotas sin el nivel o la habilitación, y los de aliados sin canal online.
+2. **Score `p·m`.** Un modelo dbt `ml_margin` une `ml_score_set` con cuatro tablas: τ por aliado, PD por compra, LGD por segmento y costo de fondeo. `top_k_from_scores` pasa a ordenar por `p·m` en lugar de por `p`. Esto exige que `p` esté calibrada, por ejemplo con regresión isotónica sobre el corte anterior.
+3. **Medición.** Un holdout del 10 % y el registro de impresiones permiten estimar `p₀` y pasar a la v2, `(p₁ − p₀)·m`. El A/B mide el margen incremental a 90 días.
+
+| Insumo | Fuente en Cashea | ¿Está en el Dataset A? |
+|---|---|---|
+| `p` | HGB de la Etapa 3, recalibrado | Sí |
+| `P` | Catálogo | Sí, pero en libras y a precio mayorista |
+| `τ` | Contratos por aliado | No |
+| `EAD` | Precio − inicial requerida | No: no hay nivel ni línea |
+| `PD` | Modelo de riesgo por compra | No |
+| `LGD` | Tasa de recupero por segmento, o pérdida por cohorte (`PD×LGD`) | No |
+| Fondeo | Tesorería | No |
+
+**Por qué no se implementó:** requería inventar τ, PD, LGD y la línea, y el enunciado pide no simularlos (§4 y §8.4). Además, no se podría evaluar offline sin un margen real.
 
 ## Qué se monitorea
 

@@ -23,5 +23,7 @@ El §8.4 pide definir qué maximizar, la restricción dura y en qué falla un si
 ## Consecuencias
 La Etapa 3 construye solo `p₁`, y eso se declara como contradicción con este objetivo.
 
+La integración (filtro duro + `ml_margin` + orden por `p·m`) está diseñada en el [plan de producción](../plan-produccion.md). No se implementó porque faltan τ, PD, LGD y línea.
+
 ## Validación
 [funcion-objetivo.md](../funcion-objetivo.md), con la tabla de Pareto que muestra que la restricción y dos palancas cubren cinco de las seis fallas.

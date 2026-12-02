@@ -13,11 +13,13 @@ import numpy as np
 import pandas as pd
 
 from cashea_reco.db import connect
+from cashea_reco.load.download import SHA256
 from cashea_reco.reco import evaluate as ev
 from cashea_reco.reco.baselines import gp_topfreq, popularity
 from cashea_reco.reco.data import history, load_labels, load_pit, load_sales, split_truth
 from cashea_reco.reco.hgb import score_hgb, top_k_from_scores, train_hgb
 from cashea_reco.reco.knn import fit_item_knn, recommend_knn
+from cashea_reco.reco.registry import save_model
 
 K = 10
 HORIZON_DAYS = 30
@@ -60,7 +62,9 @@ def _calibration(scored: pd.DataFrame) -> dict:
     return {"brier": brier, "base_rate": float(s["label"].mean()), "reliability": table}
 
 
-def evaluate_cutoff(conn, sales, pit, cutoff: date, val_cutoff: date, catalog: int) -> dict:
+def evaluate_cutoff(
+    conn, sales, pit, cutoff: date, val_cutoff: date, catalog: int, models_dir: Path | None = None
+) -> dict:
     hist = history(sales, cutoff)
     truth, new_buyers = split_truth(load_labels(conn, cutoff), hist)
     customers = sorted(truth)
@@ -73,7 +77,8 @@ def evaluate_cutoff(conn, sales, pit, cutoff: date, val_cutoff: date, catalog: i
         "gp_topfreq": gp_topfreq(sales, cutoff, customers, pop, k=K),
         "item_knn": recommend_knn(fit_item_knn(sales, cutoff), customers, pop, k=K),
     }
-    model = train_hgb(training_rows(pit, cutoff, val_cutoff),
+    train_rows = training_rows(pit, cutoff, val_cutoff)
+    model = train_hgb(train_rows,
                       pit[pit["cutoff_date"] == pd.Timestamp(val_cutoff)], seed=SEED)
     scored = score_hgb(model, pit[pit["cutoff_date"] == pd.Timestamp(cutoff)])
     recs["hgb"] = _fill(top_k_from_scores(scored, k=K), customers, pop)
@@ -104,6 +109,16 @@ def evaluate_cutoff(conn, sales, pit, cutoff: date, val_cutoff: date, catalog: i
     diff = per_customer["hgb"] - per_customer[best_base]
     mde_n = ev.mde_customers(diff, metrics[best_base]["precision@10"])
     new_p10 = ev.precision_at_k({c: pop for c in new_buyers}, new_buyers, K)
+    if models_dir is not None:  # every model trained for evaluation goes to the registry
+        save_model(model, models_dir, {
+            "purpose": "evaluation",
+            "test_cutoff": cutoff.isoformat(),
+            "train_cutoffs": sorted({d.date().isoformat() for d in train_rows["cutoff_date"]}),
+            "val_cutoff": val_cutoff.isoformat(),
+            "features": model.feature_names_,
+            "seed": SEED,
+            "dataset_sha256": SHA256,
+        }, metrics={"precision@10": metrics["hgb"]["precision@10"], "n_iter": int(model.n_iter_)})
     return {
         "cutoff": cutoff.isoformat(),
         "n_customers": len(customers),
@@ -175,6 +190,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--test", type=date.fromisoformat, nargs="+", required=True)
     p.add_argument("--out", type=Path, default=Path("reports"))
     p.add_argument("--tag", default="", help="suffix for report files (e.g. leak7)")
+    p.add_argument("--models-dir", type=Path, default=Path("models"),
+                   help="model registry; every evaluation model is saved there")
     args = p.parse_args(argv)
 
     np.random.seed(SEED)
@@ -184,7 +201,8 @@ def main(argv: list[str] | None = None) -> None:
         validate_cutoffs(args.test, sales["invoice_ts"].max().date())
         pit = load_pit(conn, sorted({*args.test, args.val} | _train_cutoffs(conn, max(args.test))))
         catalog = sales["product_id"].nunique()
-        results = [evaluate_cutoff(conn, sales, pit, c, args.val, catalog) for c in args.test]
+        results = [evaluate_cutoff(conn, sales, pit, c, args.val, catalog, args.models_dir)
+                   for c in args.test]
     finally:
         conn.close()
     write_reports(results, args.out, f"_{args.tag}" if args.tag else "")

@@ -38,3 +38,5 @@ El efectivo extra para la inicial se trata como penalización: `p` baja cuando s
 Una observación útil: la compra deja margen si `PD < τ / (LGD·f)`, donde `f` es la fracción financiada. Con la inicial del 60 % (nivel 1) el umbral de PD es el doble que con la inicial del 20 %. **Los niveles ya funcionan como control de exposición.**
 
 **Contradicción con la Etapa 3, declarada.** La Etapa 3 construye solo `p₁`. El Dataset A no trae take rate, cupo, riesgo ni aliado, y el enunciado pide no simularlos. Además, su métrica offline premia justamente la canibalización: el 99 % de los aciertos de HGB y de GP-TopFreq son productos que el cliente ya había comprado ([reports/results.md](../reports/results.md)). Lo construido es el término de conversión de este objetivo, no el objetivo completo.
+
+Cómo entra este objetivo en el pipeline (filtro, score `p·m`, medición) y qué insumos faltan: ver el [plan de producción](plan-produccion.md).

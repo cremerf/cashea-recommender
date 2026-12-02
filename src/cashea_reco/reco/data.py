@@ -68,27 +68,39 @@ def _feature_names(conn) -> list[str]:
     return [n for n in names if n.startswith(FEATURE_PREFIXES) and not n.endswith(NON_FEATURE_SUFFIXES)]
 
 
-def load_pit(conn, cutoffs: list[date]) -> pd.DataFrame:
-    """Training/evaluation rows for the given cutoffs, with compact dtypes. Streams COPY output to
-    a temporary file (millions of rows), not to an in-memory string."""
+def _load_model_rows(conn, table: str, where: str, with_label: bool) -> pd.DataFrame:
+    """Model rows (training or scoring) with compact dtypes and a fixed order. Streams COPY output
+    to a temporary file (millions of rows), not to an in-memory string."""
     feats = _feature_names(conn)
-    days = ", ".join(f"'{c.isoformat()}'" for c in cutoffs)
+    label_cols = "cutoff_date, label_end_date, label, " if with_label else "cutoff_date, "
     sql = (
-        "select customer_id, product_id, cutoff_date, label_end_date, label, "
+        f"select customer_id, product_id, {label_cols}"
         "from_history::int as from_history, from_popular::int as from_popular, "
         + ", ".join(f"{f}::float8 as {f}" for f in feats)
-        + f" from ml.ml_train_pit where cutoff_date in ({days})"
+        + f" from ml.{table} where {where}"
         " order by cutoff_date, customer_id, product_id"  # fixed order: HGB binning subsamples rows
     )
     dtype = {"customer_id": "int32", "product_id": str, "label": "int8",
              "from_history": "int8", "from_popular": "int8", **{f: "float32" for f in feats}}
+    dates = ["cutoff_date", "label_end_date"] if with_label else ["cutoff_date"]
     with tempfile.TemporaryFile("w+") as tmp:
         with conn.cursor() as cur:
             cur.copy_expert(f"copy ({sql}) to stdout with (format csv, header true)", tmp)
         tmp.seek(0)
-        df = pd.read_csv(tmp, dtype=dtype, parse_dates=["cutoff_date", "label_end_date"])
+        df = pd.read_csv(tmp, dtype=dtype, parse_dates=dates)
     df["product_id"] = df["product_id"].astype("category")
     return df
+
+
+def load_pit(conn, cutoffs: list[date]) -> pd.DataFrame:
+    """Training/evaluation rows (ml.ml_train_pit) for the given cutoffs."""
+    days = ", ".join(f"'{c.isoformat()}'" for c in cutoffs)
+    return _load_model_rows(conn, "ml_train_pit", f"cutoff_date in ({days})", with_label=True)
+
+
+def load_score_set(conn) -> pd.DataFrame:
+    """Scoring rows (ml.ml_score_set): today's candidates with the same features, no label."""
+    return _load_model_rows(conn, "ml_score_set", "true", with_label=False)
 
 
 def feature_columns(df: pd.DataFrame) -> list[str]:

@@ -68,3 +68,21 @@ def test_rerun_is_idempotent(q):
     for cmd in (["dbt", "build", "-s", "int_lines"], ["dbt", "snapshot"]):
         subprocess.run(cmd, check=True, capture_output=True)
     assert counts() == before
+
+
+def test_recommendations_served_for_scoring_date(q):
+    import json
+    from pathlib import Path
+
+    scoring_date = scalar(q, "select cutoff_date from ml.ml_cutoffs where is_scoring")
+    per = q("""select count(*), count(distinct product_id), min(rank), max(rank)
+               from serving.recommendations where scoring_date = %s group by customer_id""",
+            (scoring_date,))
+    assert per and all(row == (10, 10, 1, 10) for row in per)
+    n_customers = scalar(q, "select count(distinct customer_id) from ml.ml_score_set")
+    assert len(per) == n_customers
+    versions = q("select distinct model_version from serving.recommendations where scoring_date = %s",
+                 (scoring_date,))
+    assert len(versions) == 1
+    meta = json.loads((Path("models") / versions[0][0] / "metadata.json").read_text())
+    assert meta["purpose"] == "final" and meta["version"] == versions[0][0]

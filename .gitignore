@@ -19,8 +19,14 @@ logs/
 # Datos descargados en la corrida
 data/
 
+# Registro de modelos (weights): se regenera con make reco / make score
+models/
+
 # Workspace de ejecución del plan (superpowers)
 .superpowers/
 
 # Configuración local de herramientas de diseño
 .impeccable/
+
+# macOS
+.DS_Store
