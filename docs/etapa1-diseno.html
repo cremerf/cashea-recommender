@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Etapa 1 · Diseño del componente de extracción</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 12mm 14mm; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 9.4pt; line-height: 1.32; color: #1a1a1a; margin: 0; }
+  h1 { font-size: 13.5pt; margin: 0 0 2pt; }
+  .sub { color: #555; font-size: 8.6pt; margin-bottom: 7pt; }
+  h2 { font-size: 10.2pt; margin: 8pt 0 2pt; color: #12355b; }
+  p { margin: 2pt 0 4pt; }
+  ul { margin: 1pt 0 4pt 14pt; padding: 0; }
+  li { margin: 0 0 1.5pt; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.4pt; margin: 3pt 0 4pt; }
+  th, td { border: 0.6pt solid #b9c2cc; padding: 2pt 4pt; text-align: left; vertical-align: top; }
+  th { background: #eef2f6; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 8.2pt; background: #f3f5f7; padding: 0 2pt; }
+  .page-break { page-break-before: always; }
+  .note { color: #555; font-size: 8.2pt; }
+  svg text { font-family: "Helvetica Neue", Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<h1>Etapa 1 · Componente de extracción de líneas de ítem (diseño)</h1>
+<div class="sub">Dataset B: CORD-v2 (recibos de Indonesia, en indonesio, montos en rupias). Diseño sin implementación; las cifras salen de 200 recibos de validation + test.</div>
+
+<h2>1 · Qué pieza construiría</h2>
+<p>Un <b>parser de líneas de ítem</b>: recibe las palabras con sus cajas que entrega el OCR y devuelve ítems con <i>nombre, cantidad, precio unitario y precio de línea</i>. Motor OCR: <b>EasyOCR con el idioma fijado en <code>['id']</code></b> (Apache-2.0, corre en CPU). Se evalúa en <b>dos modos</b>: con las palabras de <code>valid_line</code> (un OCR perfecto: todo error es del parser) y con EasyOCR; la diferencia es el error que agrega el OCR. Queda fuera: preprocesado de imagen, totales, impuestos, comercio, mapeo a SKU y recibos en español (límite declarado).</p>
+
+<h2>2 · Métricas y granularidad</h2>
+<p>La unidad es el <b>ítem</b> (<code>group_id</code> dentro de <code>menu.*</code>; los sub-ítems se pliegan al padre), porque es lo que consume el recomendador. No uso el renglón: en 67 de 200 recibos un ítem ocupa varios renglones.</p>
+<ul>
+  <li><b>Principal: F1 de ítems</b> (micro) = TP / (TP + ½(FP + FN)): pesa igual inventar una línea que perderla. Reporto también precisión y recall. Accuracy no aplica (no hay verdaderos negativos) y el CER solo no ve un merge (conserva todos los caracteres).</li>
+  <li><b>Por campo</b>, sobre los ítems emparejados: exactitud de cantidad, precio unitario y precio (normalizados) y CER del nombre.</li>
+  <li><b>Por recibo</b>: % de recibos con todos los ítems correctos y el <b>chequeo de suma</b> (Σ ítems = subtotal; se cumple en 188 de 194 recibos de la referencia), que sirve como monitor en producción sin etiquetas.</li>
+</ul>
+
+<h2>3 · Regla de emparejamiento</h2>
+<p><b>Asignación óptima uno a uno por recibo (algoritmo húngaro</b>, <code>scipy.optimize.linear_sum_assignment</code>; DocILE, ICDAR 2023, usa matching bipartito de peso máximo entre ítems). Score = similitud del <b>nombre</b> normalizado (1 − Levenshtein normalizado); un par vale si score ≥ <b>τ = 0,5</b>. El precio no entra al score: si entrara, un precio mal leído convertiría un error de campo en FP + FN. Conteo estricto, sin crédito parcial:</p>
+<ul>
+  <li><b>El motor parte una línea en dos</b>: un fragmento empareja (TP), el otro es FP etiquetado <i>split</i> si es adyacente y concatenarlo mejora la similitud.</li>
+  <li><b>Funde dos en una</b>: una referencia empareja (TP), la otra es FN etiquetada <i>merge</i> si su nombre está contenido en la predicción.</li>
+  <li><b>Omite una</b>: FN etiquetada <i>omisión</i>. Los tres contadores se reportan aparte (diagnóstico al estilo DetEval).</li>
+</ul>
+<p>Antes de comparar normalizo montos, cantidades y nombres (anexo). Reporto la curva de F1 para τ entre 0,3 y 0,9.</p>
+
+<h2>4 · Qué espero que rompa y por qué</h2>
+<table>
+  <tr><th>Falla</th><th>Evidencia en CORD-v2</th><th>Error que produce</th></tr>
+  <tr><td>Ítem en varios renglones; nombre en dos renglones</td><td>67/200 y 11/200 recibos</td><td>split</td></tr>
+  <tr><td>Separador de miles mezclado ("," / "." / ambos)</td><td>117 / 56 / 16 recibos</td><td>monto ×1000</td></tr>
+  <tr><td>Impuesto o servicio leído como ítem ("PB1", "PAJAK", "Srv Ch")</td><td>90 / 25 recibos</td><td>línea espuria</td></tr>
+  <tr><td>Descuentos en 3 convenciones; montos negativos</td><td>20 / 10 recibos</td><td>espuria, omisión o signo</td></tr>
+  <tr><td>Formatos de cantidad ("1X", "x1", "@6500")</td><td>75 de 430 líneas</td><td>error de campo</td></tr>
+  <tr><td>Inclinación: EasyOCR saca del renglón cajas con pendiente &gt; ~5,7°</td><td>3,5 % de las palabras &gt; 5°</td><td>split</td></tr>
+  <tr><td>Imágenes de más de 2.560 px (EasyOCR las achica para detectar)</td><td>29/200</td><td>omisión de texto chico</td></tr>
+  <tr><td>Papel térmico desvanecido, arrugas, curvatura</td><td>no cuantificado; el texto ilegible no está anotado</td><td>omisión, dígitos, precio en otro ítem</td></tr>
+  <tr><td>Errores de la propia referencia (precio faltante, sub-precio duplicado)</td><td><code>test#26</code>, <code>validation#86</code></td><td>parecen fallas del componente</td></tr>
+</table>
+<p class="note">Límite: el componente calibrado sobre recibos indonesios no se transfiere a recibos en español con Bs o USD (separadores, formatos de fecha y cantidad distintos); fuera del alcance de la prueba.</p>
+
+<div class="page-break"></div>
+<h2>Diagrama de flujo</h2>
+<svg viewBox="0 0 760 360" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flujo del componente de extracción y su evaluación">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3b4b5c"/></marker>
+  </defs>
+  <style>
+    .b { fill: #f4f7fa; stroke: #3b4b5c; stroke-width: 1.2; }
+    .k { fill: #e7f0e5; stroke: #3c6b35; stroke-width: 1.2; }
+    .r { fill: #fbeee6; stroke: #9a4a1c; stroke-width: 1.2; }
+    .t { font-size: 12px; fill: #1a1a1a; }
+    .s { font-size: 10.5px; fill: #4a4a4a; }
+    .l { stroke: #3b4b5c; stroke-width: 1.3; fill: none; marker-end: url(#a); }
+  </style>
+  <rect class="b" x="10" y="140" width="120" height="56" rx="6"/>
+  <text class="t" x="70" y="164" text-anchor="middle">Imagen del recibo</text>
+  <text class="s" x="70" y="181" text-anchor="middle">CORD-v2</text>
+
+  <rect class="b" x="170" y="60" width="150" height="62" rx="6"/>
+  <text class="t" x="245" y="84" text-anchor="middle">Modo A: palabras</text>
+  <text class="s" x="245" y="100" text-anchor="middle">de valid_line + cajas</text>
+  <text class="s" x="245" y="114" text-anchor="middle">(OCR perfecto)</text>
+
+  <rect class="b" x="170" y="214" width="150" height="62" rx="6"/>
+  <text class="t" x="245" y="238" text-anchor="middle">Modo B: EasyOCR</text>
+  <text class="s" x="245" y="254" text-anchor="middle">lang ['id'], CPU</text>
+  <text class="s" x="245" y="268" text-anchor="middle">cajas + texto + confianza</text>
+
+  <rect class="k" x="360" y="132" width="150" height="72" rx="6"/>
+  <text class="t" x="435" y="156" text-anchor="middle">Parser de ítems</text>
+  <text class="s" x="435" y="172" text-anchor="middle">renglones por geometría,</text>
+  <text class="s" x="435" y="186" text-anchor="middle">columnas, normalización</text>
+  <text class="s" x="435" y="198" text-anchor="middle">(la pieza que se construye)</text>
+
+  <rect class="b" x="360" y="20" width="150" height="56" rx="6"/>
+  <text class="t" x="435" y="44" text-anchor="middle">Referencia gt_parse</text>
+  <text class="s" x="435" y="61" text-anchor="middle">ítems por group_id</text>
+
+  <rect class="r" x="550" y="110" width="200" height="116" rx="6"/>
+  <text class="t" x="650" y="134" text-anchor="middle">Emparejamiento húngaro</text>
+  <text class="s" x="650" y="151" text-anchor="middle">score = similitud del nombre</text>
+  <text class="s" x="650" y="165" text-anchor="middle">par válido si ≥ τ = 0,5</text>
+  <text class="s" x="650" y="181" text-anchor="middle">split → FP · merge → FN</text>
+  <text class="s" x="650" y="195" text-anchor="middle">omisión → FN</text>
+  <text class="s" x="650" y="211" text-anchor="middle">(contadores aparte)</text>
+
+  <rect class="b" x="550" y="262" width="200" height="80" rx="6"/>
+  <text class="t" x="650" y="285" text-anchor="middle">Métricas</text>
+  <text class="s" x="650" y="301" text-anchor="middle">F1 de ítems · P · R</text>
+  <text class="s" x="650" y="315" text-anchor="middle">campos (sobre pares) · por recibo</text>
+  <text class="s" x="650" y="329" text-anchor="middle">curva τ · 10 peores casos</text>
+
+  <path class="l" d="M130,160 C150,160 150,91 168,91"/>
+  <path class="l" d="M130,176 C150,176 150,245 168,245"/>
+  <path class="l" d="M320,91 C340,91 340,158 358,158"/>
+  <path class="l" d="M320,245 C340,245 340,180 358,180"/>
+  <path class="l" d="M510,168 L548,168"/>
+  <path class="l" d="M510,48 C560,48 640,60 648,108"/>
+  <path class="l" d="M650,226 L650,260"/>
+  <text class="s" x="170" y="320">Modo A − Modo B = error atribuible al OCR</text>
+</svg>
+
+<h2>Anexo · Detalles</h2>
+<ul>
+  <li><b>Normalización antes de comparar</b>: montos a entero en rupias (sin "Rp", "@", separadores; signo o paréntesis = negativo), cantidades ("1X", "x1", "*2", "4 PCS", "1.00") y nombres en mayúsculas sin espacios dobles. Métrica secundaria: match exacto sin normalizar (comparable con el F1 de Donut, que compara strings crudos).</li>
+  <li><b>Reglas de emparejamiento descartadas</b>: greedy por score (depende del orden de los empates), bolsa de campos como el F1 de Donut (no ve que un ítem se partió), crédito parcial como CLEval (esconde errores estructurales) y alineación por orden tipo TED (se rompe si el OCR desordena renglones).</li>
+  <li><b>Motores descartados</b>: Donut (de punta a punta: no permite atribuir el error a OCR o parser, y su checkpoint de CORD-v2 se entrenó con el split train, así que evaluarlo sobre las 200 imágenes de train estaría contaminado) y LayoutLMv3 (licencia no comercial; requiere OCR más ajuste fino).</li>
+</ul>
+
+<h2>Anexo · Parámetros de EasyOCR (v1.7.2, leídos del código)</h2>
+<p>Principio: <b>fragmentar sí, fusionar no</b>. El parser puede volver a unir dos fragmentos, pero no puede separar una caja fusionada (recibe un solo string y pierde la geometría y la confianza por palabra). Cada valor se valida con un barrido de sensibilidad sobre el F1 de ítems.</p>
+<table>
+  <tr><th>Parámetro</th><th>Valor</th><th>Default</th><th>Por qué</th></tr>
+  <tr><td><code>lang_list</code></td><td><code>['id']</code></td><td>—</td><td>Fija el idioma; <code>'id'</code> y <code>'en'</code> cargan el mismo reconocedor (<code>latin_g2</code>)</td></tr>
+  <tr><td><code>paragraph</code></td><td><code>False</code></td><td><code>False</code></td><td>Con <code>True</code> une columnas (issue #414) y pierde la confianza</td></tr>
+  <tr><td><code>width_ths</code></td><td><code>0.2</code></td><td><code>0.5</code></td><td>Menos fusión de nombre y precio en una misma caja</td></tr>
+  <tr><td><code>min_size</code></td><td><code>10</code></td><td><code>20</code> en el código</td><td>No descartar el "1" de cantidad (283 de 430 líneas)</td></tr>
+  <tr><td><code>slope_ths</code></td><td><code>0.1</code></td><td><code>0.1</code></td><td>Lo inclinado queda como caja aparte; el parser arma los renglones</td></tr>
+  <tr><td><code>contrast_ths</code></td><td><code>0.4</code></td><td><code>0.1</code></td><td>Se compara contra la confianza: relee con más contraste las cajas dudosas</td></tr>
+  <tr><td><code>gpu</code></td><td><code>False</code></td><td><code>True</code></td><td>Mismo cómputo en desarrollo y producción, más estable entre corridas</td></tr>
+</table>
+<p class="note">La salida de EasyOCR no viene en orden de lectura y su confianza no está calibrada (depende del largo del texto): el parser ordena por geometría y no usa un umbral único de confianza.</p>
+</body>
+</html>
