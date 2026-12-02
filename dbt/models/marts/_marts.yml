@@ -1,0 +1,26 @@
+version: 2
+models:
+  - name: dim_product
+    description: One row per product (product_id = upper(trim(StockCode))) with the attributes the recommender uses.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+  - name: dim_customer
+    description: One row per identified customer.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+  - name: fct_sales_lines
+    description: Sale lines of real products (line_class = sale), anonymous customers included (customer_id null).
+    columns:
+      - name: line_id
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_id
+  - name: audit_line_classes
+    description: Rows per line class after deduplication. Answers "which rows were left out, and by which rule".

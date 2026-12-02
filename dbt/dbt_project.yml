@@ -1,0 +1,46 @@
+name: cashea
+version: "1.0.0"
+config-version: 2
+profile: cashea
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+vars:
+  # Days the point-in-time join may look past the event. 0 = correct; > 0 = a deliberate leak
+  # that the singular test assert_train_pit_no_future_features must catch (make demo-leak).
+  pit_leak_days: 0
+  # Feature values at feature_ts use data up to feature_ts - feature_lag_days (exclusive end of the
+  # previous day). Must be 1; 0 lets same-day sales leak and assert_features_use_only_past fails.
+  feature_lag_days: 1
+  # Popular products added as candidates to every eligible customer (K = 10 needs far fewer).
+  n_popular_candidates: 30
+
+models:
+  cashea:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+    features:
+      +schema: features
+      +materialized: table
+    ml:
+      +schema: ml
+      +materialized: table
+
+seeds:
+  cashea:
+    +schema: seeds
+
+snapshots:
+  cashea:
+    +schema: snapshots

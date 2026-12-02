@@ -1,0 +1,9 @@
+snapshots:
+  - name: snap_product
+    description: History of the product attributes that change in production (description, reference price).
+    relation: ref('int_product_attributes')
+    config:
+      schema: snapshots
+      unique_key: product_id
+      strategy: check
+      check_cols: [canonical_description, reference_price]

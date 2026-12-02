@@ -1,0 +1,25 @@
+version: 2
+models:
+  - name: ml_cutoffs
+    description: Monthly cutoffs (2010-06-01 .. 2011-11-01) and the scoring cutoff.
+  - name: ml_labels
+    description: (customer, product, cutoff) bought in the 30 days after the cutoff, net of exact in-window cancellations.
+  - name: ml_candidates
+    description: Candidate products per customer and cutoff (365-day history + top-30 popular in 30 days, var n_popular_candidates), restricted to products active in the previous 90 days.
+  - name: ml_customer_at_cutoff
+    description: Customer features valid at each cutoff (point-in-time, one row per customer and cutoff).
+  - name: ml_product_at_cutoff
+    description: Product features valid at each cutoff (point-in-time, one row per product and cutoff).
+  - name: ml_pit_features
+    description: Candidates joined point-in-time to the three feature tables (macro pit_join). Shared by training and scoring.
+  - name: ml_train_pit
+    description: Training/evaluation set built with a point-in-time join (§6.10). One row per (customer, product, cutoff).
+    columns:
+      - name: label
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1]
+                quote: false
+  - name: ml_score_set
+    description: Scoring rows for the latest cutoff, built with the same macro as the training set.

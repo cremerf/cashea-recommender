@@ -1,0 +1,37 @@
+[project]
+name = "cashea-reco"
+version = "0.1.0"
+description = "Cashea MLE challenge: dbt feature store on Postgres and a product recommender"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "dbt-core==1.11.17",
+    "dbt-postgres==1.11.0",
+    "psycopg2-binary==2.9.13",
+    "openpyxl==3.1.5",
+    "pandas==3.1.2",
+    "numpy==2.5.5",
+    "scikit-learn==1.9.1",
+    "implicit==0.7.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+# Wheels only: nothing is compiled on the evaluator's machine.
+no-build = true
+# Application, not a library: dependencies are installed, the project itself is not built.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["integration: needs the Postgres database loaded by `make all`"]
+addopts = "-m 'not integration'"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]

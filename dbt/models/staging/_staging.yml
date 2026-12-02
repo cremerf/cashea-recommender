@@ -1,0 +1,20 @@
+version: 2
+models:
+  - name: stg_retail__lines
+    description: Typed and classified source lines. Keeps every row; later layers filter by `line_class`.
+    columns:
+      - name: line_id
+        description: md5 of the typed content + '-' + copy number among identical rows of the same sheet. Stable across sheets, so the overlap between sheets collapses to one key.
+        data_tests: [not_null]
+      - name: invoice_ts
+        data_tests: [not_null]
+      - name: quantity
+        data_tests: [not_null]
+      - name: unit_price
+        data_tests: [not_null]
+      - name: line_class
+        description: "Precedence: A → bad_debt_adjustment, C → cancellation, non-product code → non_product, quantity < 0 → stock_adjustment, price = 0 → zero_price, else sale."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [bad_debt_adjustment, cancellation, non_product, stock_adjustment, zero_price, sale]

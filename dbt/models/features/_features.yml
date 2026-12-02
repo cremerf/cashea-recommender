@@ -1,0 +1,62 @@
+version: 2
+
+models:
+  - name: feat_customer_daily
+    description: >
+      Customer features, one row per customer and day (dense, from the first purchase to the day
+      after the last loaded sale). The value at feature_ts uses only sales with invoice_ts < feature_ts.
+    config:
+      contract: {enforced: true}
+      post_hook: ["create index on {{ this }} (customer_id, feature_ts)", "analyze {{ this }}"]
+    columns:
+      - {name: customer_id, data_type: integer, constraints: [{type: not_null}]}
+      - {name: feature_ts, data_type: timestamp, constraints: [{type: not_null}]}
+      - {name: n_invoices_30d, data_type: integer}
+      - {name: n_invoices_90d, data_type: integer}
+      - {name: n_invoices_365d, data_type: integer}
+      - {name: n_products_90d, data_type: integer}
+      - {name: amount_90d, data_type: numeric}
+      - {name: days_since_last_purchase, data_type: integer}
+      - {name: tenure_days, data_type: integer}
+      - {name: _max_source_ts, data_type: timestamp, description: Latest invoice_ts used in the row.}
+
+  - name: feat_product_daily
+    description: >
+      Product features (identified customers), one row per product and day. The value at
+      feature_ts uses only sales with invoice_ts < feature_ts.
+    config:
+      contract: {enforced: true}
+      post_hook: ["create index on {{ this }} (product_id, feature_ts)", "analyze {{ this }}"]
+    columns:
+      - {name: product_id, data_type: text, constraints: [{type: not_null}]}
+      - {name: feature_ts, data_type: timestamp, constraints: [{type: not_null}]}
+      - {name: n_buyers_30d, data_type: integer}
+      - {name: n_buyers_90d, data_type: integer}
+      - {name: n_lines_30d, data_type: integer}
+      - {name: trend_30d, data_type: integer, description: Lines in the last 30 days minus lines in the 30 days before.}
+      - {name: avg_unit_price_90d, data_type: numeric, description: Quantity-weighted average unit price over 90 days.}
+      - {name: days_since_first_sale, data_type: integer}
+      - {name: _max_source_ts, data_type: timestamp}
+
+  - name: feat_customer_product
+    description: >
+      Customer x product history as event-time versions: each row is valid from valid_from
+      (the day after an event) until valid_to. Net quantity subtracts only cancellations with
+      timestamp < valid_from.
+    config:
+      contract: {enforced: true}
+      post_hook: ["create index on {{ this }} (customer_id, product_id, valid_from)", "analyze {{ this }}"]
+    columns:
+      - {name: customer_id, data_type: integer, constraints: [{type: not_null}]}
+      - {name: product_id, data_type: text, constraints: [{type: not_null}]}
+      - {name: valid_from, data_type: timestamp, constraints: [{type: not_null}]}
+      - {name: valid_to, data_type: timestamp}
+      - {name: n_purchases, data_type: integer}
+      - {name: last_purchase_ts, data_type: timestamp}
+      - {name: net_qty, data_type: integer}
+      - {name: _max_source_ts, data_type: timestamp}
+
+  - name: feat_customer_latest
+    description: Current value per customer (serving view of feat_customer_daily).
+  - name: feat_product_latest
+    description: Current value per product (serving view of feat_product_daily).

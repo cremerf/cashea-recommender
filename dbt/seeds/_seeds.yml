@@ -1,0 +1,9 @@
+version: 2
+seeds:
+  - name: non_product_codes
+    description: StockCodes that are not products (postage, fees, adjustments, vouchers, tests). Compared on upper(trim(code)).
+    columns:
+      - name: code
+        data_tests: [unique, not_null]
+  - name: product_code_exceptions
+    description: Regex patterns for real products whose code does not follow ^[0-9]{5}[A-Z]*$.

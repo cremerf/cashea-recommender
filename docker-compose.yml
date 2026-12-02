@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16.16
+    env_file: .env
+    # No published ports: the database is only reachable from the app container.
+    command: ["postgres", "-c", "work_mem=64MB", "-c", "maintenance_work_mem=256MB"]
+    shm_size: 1g
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+    working_dir: /app
+
+volumes:
+  pgdata:

@@ -1,0 +1,14 @@
+version: 2
+sources:
+  - name: raw
+    description: Landing zone. Dataset A as delivered, every business column as text, one row per Excel row, loaded in monthly batches by `cashea_reco.load.landing`.
+    tables:
+      - name: online_retail_lines
+        description: One row per line of the source workbook (both sheets).
+        columns:
+          - name: _batch_id
+            description: Month of InvoiceDate (YYYY-MM); one batch per month.
+            data_tests: [not_null]
+          - name: _loaded_at
+            description: Simulated arrival time = first instant of the following month (deterministic).
+            data_tests: [not_null]

@@ -1,0 +1,26 @@
+# Notas internas: no forman parte del entregable
+CLAUDE.md
+.claude/
+enunciado/
+investigacion/
+interno/
+
+# Entorno local
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# dbt
+target/
+dbt_packages/
+logs/
+
+# Datos descargados en la corrida
+data/
+
+# Workspace de ejecución del plan (superpowers)
+.superpowers/
+
+# Configuración local de herramientas de diseño
+.impeccable/

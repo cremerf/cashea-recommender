@@ -1,0 +1,27 @@
+code,reason
+POST,postage
+DOT,dotcom postage
+C2,carriage
+C3,carriage
+M,manual adjustment
+D,discount
+S,samples
+B,bad debt adjustment
+BANK CHARGES,bank charges
+ADJUST,manual adjustment
+ADJUST2,manual adjustment
+AMAZONFEE,marketplace fee
+CRUK,charity commission
+TEST001,test product
+TEST002,test product
+GIFT,gift voucher
+GIFT_0001_10,gift voucher
+GIFT_0001_20,gift voucher
+GIFT_0001_30,gift voucher
+GIFT_0001_40,gift voucher
+GIFT_0001_50,gift voucher
+GIFT_0001_60,gift voucher
+GIFT_0001_70,gift voucher
+GIFT_0001_80,gift voucher
+GIFT_0001_90,gift voucher
+PADS,price artifact (0.001) on a cushion accessory
