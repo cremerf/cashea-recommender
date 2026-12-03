@@ -33,29 +33,64 @@ Prueba técnica para Machine Learning Engineer Senior. Incluye:
 
 ## Cómo correrlo
 
+- **Python 3.12.16**, fijado en `.python-version` y en la imagen `python:3.12.16-slim`. Con Docker no hace falta instalarlo.
+- **Dependencias con versiones fijadas** en `uv.lock`, declaradas en `pyproject.toml`. La imagen instala solo wheels desde el lock.
+
 ```bash
-git clone <repo> cashea && cd cashea
-make check   # verifica los requisitos
-make all     # construye la imagen, carga en 2 ventanas, corre dbt build + snapshot y genera las recomendaciones
-make test    # tests de dbt, pytest unitario y pytest de integración
-make reco    # Etapa 3: escribe reports/results.{md,csv,json}
+git clone https://github.com/cremerf/cashea-recommender.git cashea && cd cashea
+make check   # 1. verifica los requisitos
+make all     # 2. imagen, carga en 2 ventanas (dbt build + snapshot en cada una), modelo final y recomendaciones de hoy
+make test    # 3. tests de dbt, pytest unitario y pytest de integración
+make reco    # 4. Etapa 3: compara los cuatro enfoques y escribe reports/results.{md,csv,json}
 ```
 
-Desde cero, `make check && make all && make test && make reco` tarda unos **9 minutos** en un Mac M-series. Eso incluye construir la imagen y bajar el dataset.
+Desde cero, los cuatro comandos tardan unos **9 minutos** en un Mac M-series. Eso incluye construir la imagen y bajar el dataset.
 
-| Target | Qué hace |
+## Comandos `make`
+
+Todo corre dentro de Docker. Cada target que usa la base levanta Postgres antes (`up`), así que después de `make all` cualquiera se puede correr suelto. El `.env` se crea solo, a partir de `.env.example`.
+
+**Pipeline completo**
+
+| Comando | Qué hace |
 |---|---|
-| `check` | Verifica Docker, el daemon, Compose v2, la memoria y el disco |
-| `build` | Construye la imagen `app`: `python:3.12.16-slim` + uv, instalando solo wheels desde `uv.lock` |
-| `load-w1` / `load-w2` | Descarga el dataset (y verifica el sha256) y carga los lotes mensuales hasta 2010-11 y desde 2010-12 en `raw`. La factura 529368 llega tarde, en el último lote |
-| `dbt` / `snapshot` | `dbt build` (modelos y tests) y `dbt snapshot` |
-| `test` | Corre `dbt test` y pytest, unitario e integración |
-| `reco` | Evalúa popularidad, GP-TopFreq, item-kNN y HistGradientBoosting en los cortes 2011-09, 10 y 11. Guarda cada modelo en el registro `models/` |
-| `score` | Entrena el modelo final con todos los cortes con etiqueta, lo registra en `models/<versión>/` (weights + `metadata.json`) y escribe el top-10 de hoy por cliente en `serving.recommendations`. Corre al final de `make all` |
-| `demo-leak` | Reconstruye el set de entrenamiento con una fuga de 7 días. `assert_train_pit_no_future_features` **tiene que fallar** |
-| `demo-leak-restore` | Reconstruye el set sin la fuga |
-| `docs` | `dbt docs generate` |
-| `down` / `clean` | Baja los contenedores; `clean` además borra la base |
+| `make check` | Verifica Docker, el daemon, Compose v2, la memoria (≥ 7 GiB) y el disco (≥ 5 GB). No instala nada |
+| `make all` | Corre `check` y `build`, y después `load-w1` → `dbt` → `snapshot` → `load-w2` → `dbt` → `snapshot` → `score`. La segunda pasada demuestra el incremental: no reprocesa la ventana 1, y la factura tardía entra porque la marca de agua es la fecha de carga, no `InvoiceDate`. También registra la versión nueva del snapshot |
+
+**Pasos sueltos**, en el orden en que los corre `make all`
+
+| Comando | Qué hace |
+|---|---|
+| `make build` | Construye la imagen `app`: `python:3.12.16-slim` + uv, instalando solo wheels desde `uv.lock` |
+| `make up` | Levanta Postgres 16.16 y espera a que esté sano. No publica puertos: la base solo es accesible desde el contenedor `app` |
+| `make load-w1` | Descarga el dataset (y verifica el sha256) y carga en `raw` los lotes mensuales hasta 2010-11 |
+| `make load-w2` | Carga los lotes desde 2010-12. La factura 529368 llega tarde, en el último lote |
+| `make dbt` | `dbt build`: seeds, modelos, snapshot y tests, en orden de dependencias |
+| `make snapshot` | `dbt snapshot`: registra en `snapshots.snap_product` los cambios de descripción y precio de referencia |
+| `make score` | Entrena el modelo final con todos los cortes con etiqueta, lo registra en `models/<versión>/` (weights + `metadata.json`) y escribe el top-10 de hoy por cliente en `serving.recommendations` |
+
+**Evaluación y pruebas**
+
+| Comando | Qué hace |
+|---|---|
+| `make test` | `dbt test`, pytest unitario y pytest de integración (`-m integration`) |
+| `make reco` | Evalúa popularidad, GP-TopFreq, item-kNN y HistGradientBoosting en los cortes 2011-09, 10 y 11, con validación en 2011-08. Escribe `reports/results.{md,csv,json}` y guarda cada modelo en `models/` |
+| `make demo-leak` | Reconstruye el set point-in-time con una fuga de 7 días. `assert_train_pit_no_future_features` **tiene que fallar** |
+| `make demo-leak-restore` | Reconstruye el set sin la fuga. Correrlo siempre después de `demo-leak` |
+| `make docs` | `dbt docs generate`: documentación de los modelos en `dbt/target/` |
+
+**Mantenimiento**
+
+| Comando | Qué hace |
+|---|---|
+| `make down` | Baja los contenedores. La base se conserva |
+| `make clean` | Baja los contenedores y borra la base. Después, `make all` arranca de cero |
+
+Para ver las recomendaciones de hoy:
+
+```bash
+docker compose exec db psql -U cashea -d cashea -c "select customer_id, rank, product_id, round(p::numeric, 3) as p, model_version from serving.recommendations order by customer_id, rank limit 20"
+```
 
 ## Capas en Postgres
 

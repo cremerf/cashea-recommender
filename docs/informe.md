@@ -87,4 +87,4 @@ Recorté siguiendo el orden fijado de antemano. El set point-in-time y todo lo o
 
 ## Horas dedicadas
 
-**Total: \_\_\_ horas**
+**Total: ~9 horas** (fueron 6 sesiones de ~1,5 h cada una, durante 3 días)

@@ -23,7 +23,12 @@ Restricciones que pesan en la decisión:
 - **Función objetivo (§8.4):** necesita que `p` sea una probabilidad, porque el ranking es `p·m`.
 - **Feature store:** el §6.6 pide que las features "alimenten tu recomendador". Algún enfoque tiene que consumir el feature store.
 
-La pregunta de fondo es si conviene HistGradientBoosting o un componente off-the-shelf de alguna librería. La evidencia completa está en `investigacion/etapa3-enfoques-recomendacion.md`.
+La pregunta de fondo es si conviene HistGradientBoosting o un componente off-the-shelf de alguna librería. Las fuentes que se citan abajo:
+
+- Li, Jullien, Ariannezhad y de Rijke (2023), *A Next Basket Recommendation Reality Check*, ACM TOIS 41(4). [arXiv 2109.14233](https://arxiv.org/abs/2109.14233).
+- Steck (2019), *Embarrassingly Shallow Autoencoders for Sparse Data* (EASE), WWW '19. [arXiv 1905.03375](https://arxiv.org/abs/1905.03375).
+- Ferrari Dacrema, Cremonesi y Jannach (2019), *Are We Really Making Much Progress?*, RecSys '19. [arXiv 1907.06902](https://arxiv.org/abs/1907.06902).
+- Hu, He, Gao y Zhang (2020), *Modeling Personalized Item Frequency Information for Next-basket Recommendation* (TIFU-KNN), SIGIR '20. [arXiv 2006.00556](https://arxiv.org/abs/2006.00556).
 
 ## Decisión
 
